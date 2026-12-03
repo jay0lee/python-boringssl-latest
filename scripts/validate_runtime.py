@@ -141,8 +141,8 @@ def test_boringssl_hardening(expected_ssl_prefix="BoringSSL"):
     )
 
 
-def test_boringssl_and_tls(target_host="www.googleapis.com"):
-    """Test HTTPS/TLS handshake to Google APIs over BoringSSL."""
+def test_boringssl_and_tls(target_host="www.googleapis.com", require_tls_group=False):
+    """Test HTTPS/TLS handshake and PQC key-exchange group negotiation to Google APIs over BoringSSL."""
     log_test_header("BoringSSL HTTPS Connectivity (Google APIs)")
     t0 = time.perf_counter()
 
@@ -153,6 +153,11 @@ def test_boringssl_and_tls(target_host="www.googleapis.com"):
     )
 
     ctx = get_ssl_context()
+    if hasattr(ctx, "set_groups"):
+        probe_ctx = ssl.create_default_context()
+        probe_ctx.set_groups("X25519MLKEM768")
+        probe_ctx.set_groups("X25519:P-256")
+
     with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
         status_code = resp.getcode()
         body = resp.read()
@@ -168,9 +173,19 @@ def test_boringssl_and_tls(target_host="www.googleapis.com"):
     peer_cert = sock.getpeercert()
     alpn_proto = sock.selected_alpn_protocol()
     verified_chain = sock.get_verified_chain() if hasattr(sock, "get_verified_chain") else None
+    tls_group = None
+    if hasattr(sock, "group"):
+        try:
+            tls_group = sock.group()
+        except NotImplementedError:
+            if require_tls_group:
+                sock.close()
+                raise
     sock.close()
 
     assert tls_version in ("TLSv1.3", "TLSv1.2"), f"Unexpected TLS version: {tls_version}"
+    if require_tls_group:
+        assert tls_group, f"Expected negotiated TLS key-exchange group from sock.group(), got {tls_group!r}"
 
     elapsed = time.perf_counter() - t0
     log_test_result(
@@ -180,6 +195,7 @@ def test_boringssl_and_tls(target_host="www.googleapis.com"):
             "SSL Build": ssl.OPENSSL_VERSION,
             "TLS Version": tls_version,
             "Cipher Suite": f"{cipher_name} ({bits} bits)",
+            "Key Exchange Group": tls_group or "N/A",
             "ALPN Protocol": alpn_proto or "None (Negotiated HTTP/1.1)",
             "Verified Chain Len": str(len(verified_chain)) if verified_chain else "N/A",
             "Cert Subject": dict(x[0] for x in peer_cert.get("subject", [])).get("commonName", "Unknown"),
@@ -596,6 +612,7 @@ def main():
     parser.add_argument("--skip-network", action="store_true", help="Skip online Google API TLS handshake tests")
     parser.add_argument("--expected-ssl-prefix", default="BoringSSL", help="Expected ssl.OPENSSL_VERSION prefix (default: 'BoringSSL')")
     parser.add_argument("--expected-arch", default=None, help="Expected native architecture (e.g. 'arm64' or 'x64')")
+    parser.add_argument("--require-tls-group", action="store_true", help="Require SSLSocket.group() to report the negotiated TLS key-exchange group")
     args = parser.parse_args()
 
     print("\n" + c.bold("=================================================="))
@@ -624,7 +641,13 @@ def main():
     ]
 
     if not args.skip_network:
-        tests.insert(2, ("BoringSSL & TLS Handshake", test_boringssl_and_tls))
+        tests.insert(
+            2,
+            (
+                "BoringSSL & TLS Handshake",
+                lambda: test_boringssl_and_tls(require_tls_group=args.require_tls_group),
+            ),
+        )
 
     for name, test_fn in tests:
         try:

@@ -12,6 +12,7 @@ from scripts.patch_cpython import (
     patch_boringssl_win32_headers,
     patch_configure_hashlib_check,
     patch_hashopenssl_xof,
+    patch_ssl_socket_group,
     patch_ssl_x509_store_backport,
     read_boringssl_version_string,
 )
@@ -42,6 +43,8 @@ class TestPatchCPython(unittest.TestCase):
             "has_ssl_read_write_ex": True,
             "has_x509_store_get1_objects": True,
             "has_psk_cb_typedefs": True,
+            "has_ssl_get0_group_name": True,
+            "has_ssl_get_group_name": True,
         }
         hdr = generate_compat_header(
             all_present,
@@ -55,6 +58,7 @@ class TestPatchCPython(unittest.TestCase):
         self.assertNotIn("SSL_CTX_set_ciphersuites(", hdr)
         self.assertNotIn("SSL_read_ex(", hdr)
         self.assertNotIn("SSL_psk_client_cb_func", hdr)
+        self.assertNotIn("SSL_get0_group_name(", hdr)
 
     def test_generate_compat_header_emits_missing_shims(self):
         all_missing = {k: False for k in [
@@ -64,13 +68,17 @@ class TestPatchCPython(unittest.TestCase):
             "has_ssl_ctx_get_num_tickets", "has_ssl_ctx_set_tmp_dh",
             "has_x509_verify_param_get_hostflags", "has_ssl_read_write_ex",
             "has_x509_store_get1_objects", "has_psk_cb_typedefs",
+            "has_ssl_get0_group_name",
         ]}
+        all_missing["has_ssl_get_group_name"] = True
         hdr = generate_compat_header(all_missing, disable_tls1x=True)
         self.assertIn("SSL_CTX_set_ciphersuites(", hdr)
         self.assertIn("SSL_read_ex(", hdr)
         self.assertIn("_py_bssl_get_error(", hdr)
         self.assertIn("SSL_psk_client_cb_func", hdr)
         self.assertIn("X509_VERIFY_PARAM_get_hostflags(", hdr)
+        self.assertIn("SSL_get0_group_name(const SSL *ssl)", hdr)
+        self.assertIn("SSL_get_group_name(group_id)", hdr)
 
     def test_semantic_patchers_are_idempotent(self):
         modules = self.tmp / "Modules"
@@ -83,7 +91,12 @@ class TestPatchCPython(unittest.TestCase):
             '#endif\n'
             '#if OPENSSL_VERSION_NUMBER < 0x30300000L && !defined(LIBRESSL_VERSION_NUMBER)\n'
             'static STACK_OF(X509_OBJECT) *X509_STORE_get1_objects(X509_STORE *s) { return NULL; }\n'
-            '#endif\n',
+            '#endif\n'
+            'static PyObject *_ssl__SSLSocket_group_impl(PySSLSocket *self) {\n'
+            '#if OPENSSL_VERSION_NUMBER >= 0x30200000L\n'
+            '    const char *group_name = SSL_get0_group_name(self->ssl);\n'
+            '#endif\n'
+            '}\n',
             encoding="utf-8",
         )
         hash_c = modules / "_hashopenssl.c"
@@ -111,10 +124,12 @@ class TestPatchCPython(unittest.TestCase):
             inject_compat_include(hash_c)
             patch_hashopenssl_xof(self.tmp)
             patch_ssl_x509_store_backport(self.tmp, has_x509_store_get1_objects=True)
+            patch_ssl_socket_group(self.tmp, has_group_name_api=True)
             patch_configure_hashlib_check(self.tmp, has_sha3_512_nid=False, cxx_lib="-lc++")
 
         self.assertEqual(ssl_c.read_text().count('#include "boringssl_compat.h"'), 1)
         self.assertEqual(ssl_c.read_text().count("!defined(OPENSSL_IS_BORINGSSL)"), 1)
+        self.assertEqual(ssl_c.read_text().count("|| defined(OPENSSL_IS_BORINGSSL)"), 1)
         self.assertEqual(hash_c.read_text().count("#ifdef PY_OPENSSL_HAS_SHAKE"), 1)
         conf_out = configure.read_text()
         self.assertNotIn("NID_sha3_512", conf_out)

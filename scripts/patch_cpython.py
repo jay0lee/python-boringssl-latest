@@ -205,6 +205,20 @@ def probe_capabilities(boringssl_dir, compiler=None):
             """,
             r"\bSSL_psk_client_cb_func\b",
         ),
+        "has_ssl_get0_group_name": (
+            """
+            #include <openssl/ssl.h>
+            const char *test(const SSL *ssl) { return SSL_get0_group_name(ssl); }
+            """,
+            r"\bSSL_get0_group_name\s*\(",
+        ),
+        "has_ssl_get_group_name": (
+            """
+            #include <openssl/ssl.h>
+            const char *test(const SSL *ssl) { return SSL_get_group_name(SSL_get_group_id(ssl)); }
+            """,
+            r"\bSSL_get_group_name\s*\(",
+        ),
     }
 
     caps = {}
@@ -533,6 +547,16 @@ def generate_compat_header(caps, disable_tls1x=True, version_string="BoringSSL")
             "",
         ])
 
+    if not caps["has_ssl_get0_group_name"] and caps["has_ssl_get_group_name"]:
+        lines.extend([
+            "/* Map OpenSSL 3.2+ SSL_get0_group_name() onto BoringSSL's SSL_get_group_name(SSL_get_group_id()). */",
+            "static inline const char *SSL_get0_group_name(const SSL *ssl) {",
+            "    uint16_t group_id = SSL_get_group_id(ssl);",
+            "    return group_id == 0 ? NULL : SSL_get_group_name(group_id);",
+            "}",
+            "",
+        ])
+
     lines.extend([
         "#endif /* OPENSSL_HEADER_SSL_H */",
         "#endif /* OPENSSL_IS_BORINGSSL */",
@@ -717,6 +741,31 @@ def patch_ssl_x509_store_backport(cpython_dir, has_x509_store_get1_objects):
         print("  [skip] _ssl.c: X509_STORE_get1_objects backport pattern not present")
 
 
+def patch_ssl_socket_group(cpython_dir, has_group_name_api):
+    """
+    CPython 3.15+ guards _ssl__SSLSocket_group_impl() behind
+    `#if OPENSSL_VERSION_NUMBER >= 0x30200000L`. Enable it for BoringSSL when
+    SSL_get0_group_name() is available natively or via boringssl_compat.h.
+    """
+    if not has_group_name_api:
+        return
+    ssl_c = Path(cpython_dir) / "Modules" / "_ssl.c"
+    if not ssl_c.is_file():
+        return
+    text = ssl_c.read_text(encoding="utf-8")
+    pattern = (
+        r"(#if\s+OPENSSL_VERSION_NUMBER\s*>=\s*0x30200000L)"
+        r"(?![^\n]*OPENSSL_IS_BORINGSSL)"
+        r"(?=[\s\S]{0,600}SSL_get0_group_name)"
+    )
+    new_text, count = re.subn(pattern, r"\1 || defined(OPENSSL_IS_BORINGSSL)", text, count=1)
+    if count:
+        ssl_c.write_text(new_text, encoding="utf-8")
+        print("  [patched] _ssl.c: enabled SSLSocket.group() for BoringSSL")
+    else:
+        print("  [skip] _ssl.c: SSLSocket.group() already enabled or not present")
+
+
 def patch_configure_hashlib_check(cpython_dir, has_sha3_512_nid, cxx_lib="", static_exclude_libs=False):
     """
     1. Remove NID_sha3_512 requirement from configure's hashlib link probe when BoringSSL lacks it.
@@ -810,6 +859,10 @@ def main():
     inject_compat_include(Path(args.cpython_dir) / "Modules" / "_hashopenssl.c")
     patch_hashopenssl_xof(args.cpython_dir)
     patch_ssl_x509_store_backport(args.cpython_dir, caps["has_x509_store_get1_objects"])
+    patch_ssl_socket_group(
+        args.cpython_dir,
+        caps["has_ssl_get0_group_name"] or caps["has_ssl_get_group_name"],
+    )
     patch_configure_hashlib_check(
         args.cpython_dir,
         caps["has_sha3_512_nid"],

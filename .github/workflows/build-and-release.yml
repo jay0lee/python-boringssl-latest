@@ -242,7 +242,7 @@ jobs:
           "${PYTHON_INSTALL}/bin/python3" -VV
           "${PYTHON_INSTALL}/bin/python3" -c "import ssl; print(f'SSL Library in Python: {ssl.OPENSSL_VERSION}')"
           echo "Running GAM / GYB Validation Suite..."
-          "${PYTHON_INSTALL}/bin/python3" -X faulthandler scripts/validate_runtime.py --expected-arch "${RUNNER_ARCH}"
+          "${PYTHON_INSTALL}/bin/python3" -X faulthandler scripts/validate_runtime.py --expected-arch "${RUNNER_ARCH}" --require-tls-group
 
       # Verify Native Binary Architecture (Windows)
       - name: Verify native binary architecture (Windows)
@@ -289,7 +289,7 @@ jobs:
           & $py -VV
           & $py -c "import ssl; print(f'SSL Library in Python: {ssl.OPENSSL_VERSION}')"
           Write-Host "Running GAM / GYB Validation Suite..."
-          & $py -X faulthandler scripts\validate_runtime.py --expected-arch $env:RUNNER_ARCH
+          & $py -X faulthandler scripts\validate_runtime.py --expected-arch $env:RUNNER_ARCH --require-tls-group
 
       # Generate Build Configuration Summary
       - name: Generate build configuration summary (Unix)
