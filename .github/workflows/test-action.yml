@@ -12,8 +12,8 @@ jobs:
     name: 'Unit Tests (Discovery, Patcher, Build Info)'
     runs-on: ubuntu-slim
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Run unit tests
@@ -24,8 +24,8 @@ jobs:
     name: 'Discovery Dry Run'
     runs-on: ubuntu-slim
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Test dynamic runner matrix discovery
@@ -42,7 +42,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Python + BoringSSL via Reusable Action
         id: install-python

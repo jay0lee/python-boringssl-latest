@@ -49,10 +49,10 @@ jobs:
       should_build: ${{ steps.check-release.outputs.should_build }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
@@ -112,7 +112,7 @@ jobs:
       PACKAGE_ALIAS: ${{ matrix.alias }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Windows MSVC environment setup
       - name: Setup MSVC developer command prompt (Windows)
@@ -380,7 +380,7 @@ jobs:
           echo "package_path=$pkgPath" >> $env:GITHUB_OUTPUT
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.os }}-${{ matrix.arch }}
           path: |
@@ -393,14 +393,16 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Download all matrix build artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ./release-assets
           pattern: package-*
@@ -430,6 +432,11 @@ jobs:
               json.dump(manifest, f, indent=2)
           "
           ls -la
+
+      - name: Attest build provenance for all release files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: './release-assets/*'
 
       - name: Create Immutable GitHub Release
         env:
